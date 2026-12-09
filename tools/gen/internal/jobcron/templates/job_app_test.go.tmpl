@@ -1,0 +1,34 @@
+package app
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/bankai-tensei/go-keyway/internal/domain"
+	"github.com/bankai-tensei/go-keyway/internal/handler"
+	"github.com/bankai-tensei/go-keyway/internal/handler/job"
+)
+
+// TestJob_{{.Go}} dispatches the {{.Name}} job through the registry, as
+// the worker does.
+//
+// TODO(gen job): the handler is still the stub, so this test expects
+// job.ErrNotImplemented. Implementing the handler makes it fail: replace it
+// with tests of what the job does (build handler.Deps with the service the
+// handler calls).
+func TestJob_{{.Go}}(t *testing.T) {
+	defer func() {
+		if v := recover(); v != nil {
+			t.Fatalf("{{.Name}} panicked: %v\nThe handler is no longer the stub: it calls a service, which this scaffold test leaves nil (handler.Deps{}). Replace this test with tests of what the job does (see the TODO above).", v)
+		}
+	}()
+	r := job.NewRegistry()
+	registerJobs(r, handler.Deps{})
+	if err := r.Err(); err != nil {
+		t.Fatal(err)
+	}
+	err := r.Dispatch(t.Context(), domain.{{.Go}}Job{}.JobName(), []byte(`{}`))
+	if !errors.Is(err, job.ErrNotImplemented) {
+		t.Fatalf("{{.Name}} = %v, want the stub's job.ErrNotImplemented", err)
+	}
+}

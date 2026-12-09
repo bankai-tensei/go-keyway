@@ -1,0 +1,33 @@
+package app
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/bankai-tensei/go-keyway/internal/handler"
+	"github.com/bankai-tensei/go-keyway/internal/handler/cron"
+	"github.com/bankai-tensei/go-keyway/internal/service/servicetest"
+)
+
+// TestCron_{{.Go}} dispatches the {{.Name}} cron through the registry, as
+// cmd/cron does.
+//
+// TODO(gen cron): the handler is still the stub, so this test expects
+// cron.ErrNotImplemented. Implementing the handler makes it fail: replace it
+// with tests of what the cron does (build handler.Deps with the service the
+// handler calls).
+func TestCron_{{.Go}}(t *testing.T) {
+	defer func() {
+		if v := recover(); v != nil {
+			t.Fatalf("{{.Name}} panicked: %v\nThe handler is no longer the stub: it calls a service, which this scaffold test leaves nil (handler.Deps{}). Replace this test with tests of what the cron does (see the TODO above).", v)
+		}
+	}()
+	r := newCronRegistry(handler.Deps{})
+	if err := r.Err(); err != nil {
+		t.Fatal(err)
+	}
+	err := r.Dispatch(t.Context(), "{{.Name}}", servicetest.Start)
+	if !errors.Is(err, cron.ErrNotImplemented) {
+		t.Fatalf("{{.Name}} = %v, want the stub's cron.ErrNotImplemented", err)
+	}
+}

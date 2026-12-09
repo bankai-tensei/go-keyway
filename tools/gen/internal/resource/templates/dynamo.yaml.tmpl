@@ -1,0 +1,25 @@
+# DynamoDB table for domain.{{.Go}} (one resource = one file = one table).
+# Format: docs/agents/dynamo.md. After editing: make generate.
+table: {{.Plural}}
+attributes:
+  id: uuid
+{{- range .Fields}}
+  {{.Name}}: {{.Spec}}
+{{- end}}
+  created_at: time
+  updated_at: time
+key:
+  pk: id
+indexes:
+  # List: every item newest first (fixed partition, sorted by id = UUIDv7).
+  # To list per owner instead, replace {const: all} with an attribute, e.g. owner_id.
+  list:
+    pk: {const: all}
+    sk: id
+{{- range .RefFields}}
+  # The {{$.HumanPlural}} of one {{.Target.Human}} ({{.Name}} references {{.Target.Plural}}), newest first{{if .Nullable}}
+  # (sparse: an item whose {{.Name}} is null is not in it){{end}}.
+  by_{{.Name}}:
+    pk: {{.Name}}
+    sk: id
+{{- end}}

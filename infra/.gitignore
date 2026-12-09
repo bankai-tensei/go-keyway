@@ -1,0 +1,6 @@
+cdk.out/
+node_modules/
+# binary left by `go build` in this directory
+/infra
+# `make deploy` writes the stack outputs here (cdk deploy --outputs-file).
+cdk-outputs-*.json

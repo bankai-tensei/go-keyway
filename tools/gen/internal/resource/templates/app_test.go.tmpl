@@ -1,0 +1,162 @@
+package app
+
+import (
+	"fmt"
+	"net/http"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/bankai-tensei/go-keyway/internal/domain"
+	"github.com/bankai-tensei/go-keyway/internal/gen/api"
+	"github.com/bankai-tensei/go-keyway/internal/handler"
+	"github.com/bankai-tensei/go-keyway/internal/repository/memory"
+	"github.com/bankai-tensei/go-keyway/internal/service"
+	"github.com/bankai-tensei/go-keyway/internal/service/servicetest"
+)
+
+func new{{.Go}}TestAPI(t *testing.T) (*testAPI, *servicetest.Clock) {
+	t.Helper()
+	clock := servicetest.NewClock()
+	repo := memory.New(func(x domain.{{.Go}}) uuid.UUID { return x.ID })
+{{- range .Parents}}
+	{{.Var}} := memory.New(func(x domain.{{.Go}}) uuid.UUID { return x.ID })
+{{- end}}
+{{- if .HasRefs}}
+	servicetest.Seed{{.Go}}Refs(t{{range .Parents}}, {{.Var}}{{end}})
+{{- end}}
+	svc := service.New{{.Go}}Service(repo, service.NoTx{}, clock.Now, servicetest.IDs(){{range .Parents}}, {{.Var}}{{end}})
+	return newTestAPI(t, handler.Deps{ {{- .Go}}Service: svc}), clock
+}
+
+// test{{.Go}}Input is the request body of servicetest.{{.Go}}Input(n), the one
+// place where valid {{.Human}} inputs are built (shared with the service test).
+func test{{.Go}}Input(n int) api.{{.Go}}Input {
+	in := servicetest.{{.Go}}Input(n)
+	return api.{{.Go}}Input{
+{{- range .InputFields}}
+		{{.Go}}: in.{{.Go}},
+{{- end}}
+	}
+}
+
+{{if .HasReadOnly -}}
+// want{{.Go}} is the response body the API must return for in, with the
+// server-managed fields of kept (the service test checks their values).
+func want{{.Go}}(id uuid.UUID, in api.{{.Go}}Input, kept api.{{.Go}}, createdAt, updatedAt time.Time) api.{{.Go}} {
+{{- else -}}
+// want{{.Go}} is the response body the API must return for in.
+func want{{.Go}}(id uuid.UUID, in api.{{.Go}}Input, createdAt, updatedAt time.Time) api.{{.Go}} {
+{{- end}}
+	return api.{{.Go}}{
+		ID: id,
+{{- range .Fields}}
+		{{.Go}}: {{if .ReadOnly}}kept.{{.Go}}{{else}}{{.Norm (print "in." .Go)}}{{end}},
+{{- end}}
+		CreatedAt: domain.NormalizeTime(createdAt),
+		UpdatedAt: domain.NormalizeTime(updatedAt),
+	}
+}
+
+func Test{{.Go}}API_CRUD(t *testing.T) {
+	a, clock := new{{.Go}}TestAPI(t)
+	createdAt := clock.Now()
+
+	// Create, then get.
+	in := test{{.Go}}Input(1)
+{{- if .HasReadOnly}}
+	got := expectJSON[api.{{.Go}}](t, a.do(t, http.MethodPost, "/{{.Plural}}", in), http.StatusCreated)
+	want := want{{.Go}}(servicetest.ID(1), in, got, createdAt, createdAt)
+{{- else}}
+	want := want{{.Go}}(servicetest.ID(1), in, createdAt, createdAt)
+	got := expectJSON[api.{{.Go}}](t, a.do(t, http.MethodPost, "/{{.Plural}}", in), http.StatusCreated)
+{{- end}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("POST /{{.Plural}} = %+v, want %+v", got, want)
+	}
+	path := "/{{.Plural}}/" + want.ID.String()
+	got = expectJSON[api.{{.Go}}](t, a.do(t, http.MethodGet, path, nil), http.StatusOK)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("GET %s = %+v, want %+v", path, got, want)
+	}
+
+	// List: pages of exactly limit items, newest first, until next_cursor is absent.
+	const total = 5
+	for n := 2; n <= total; n++ {
+		expectJSON[api.{{.Go}}](t, a.do(t, http.MethodPost, "/{{.Plural}}", test{{.Go}}Input(n)), http.StatusCreated)
+	}
+	var ids []uuid.UUID
+	var sizes []int
+	for url := "/{{.Plural}}?limit=2"; url != ""; {
+		page := expectJSON[api.{{.Go}}List](t, a.do(t, http.MethodGet, url, nil), http.StatusOK)
+		sizes = append(sizes, len(page.Items))
+		for _, x := range page.Items {
+			ids = append(ids, x.ID)
+		}
+		url = ""
+		if page.NextCursor != nil {
+			url = "/{{.Plural}}?limit=2&cursor=" + *page.NextCursor
+		}
+	}
+	if !slices.Equal(sizes, []int{2, 2, 1}) {
+		t.Errorf("page sizes = %v, want [2 2 1]", sizes)
+	}
+	wantIDs := []uuid.UUID{servicetest.ID(5), servicetest.ID(4), servicetest.ID(3), servicetest.ID(2), servicetest.ID(1)}
+	if !slices.Equal(ids, wantIDs) {
+		t.Errorf("listed IDs = %v, want %v", ids, wantIDs)
+	}
+
+{{if .HasReadOnly -}}
+	// Update is a full replace of the client-writable fields: created_at and
+	// the server-managed fields are kept, updated_at advances.
+	clock.Advance(time.Hour)
+	in = test{{.Go}}Input(2)
+	want = want{{.Go}}(want.ID, in, want, createdAt, clock.Now())
+{{- else -}}
+	// Update is a full replace: created_at is kept, updated_at advances.
+	clock.Advance(time.Hour)
+	in = test{{.Go}}Input(2)
+	want = want{{.Go}}(want.ID, in, createdAt, clock.Now())
+{{- end}}
+	got = expectJSON[api.{{.Go}}](t, a.do(t, http.MethodPut, path, in), http.StatusOK)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("PUT %s = %+v, want %+v", path, got, want)
+	}
+	got = expectJSON[api.{{.Go}}](t, a.do(t, http.MethodGet, path, nil), http.StatusOK)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("GET %s after PUT = %+v, want %+v", path, got, want)
+	}
+
+	// Delete, then the {{.Human}} is gone.
+	expectNoContent(t, a.do(t, http.MethodDelete, path, nil))
+	a.expectProblem(t, a.do(t, http.MethodGet, path, nil), http.StatusNotFound, "")
+	a.expectProblem(t, a.do(t, http.MethodPut, path, in), http.StatusNotFound, "")
+	a.expectProblem(t, a.do(t, http.MethodDelete, path, nil), http.StatusNotFound, "")
+}
+
+func Test{{.Go}}API_Invalid(t *testing.T) {
+	valid := jsonObject(t, test{{.Go}}Input(1))
+	path := "/{{.Plural}}/" + servicetest.ID(1).String()
+	tests := []struct {
+		name       string
+		method     string
+		path       string
+		body       any
+		wantStatus int
+		wantField  string
+	}{
+{{- range .InvalidCases}}
+		{ {{- printf "%q" .Name}}, {{.Method}}, {{.Path}}, {{.Body}}, {{.Status}}, {{printf "%q" .Field}}},
+{{- end}}
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a, _ := new{{.Go}}TestAPI(t)
+			a.expectProblem(t, a.do(t, tt.method, tt.path, tt.body), tt.wantStatus, tt.wantField)
+		})
+	}
+}

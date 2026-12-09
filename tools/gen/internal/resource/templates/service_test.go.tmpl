@@ -1,0 +1,298 @@
+package service_test
+
+import (
+	"fmt"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/bankai-tensei/go-keyway/internal/domain"
+	"github.com/bankai-tensei/go-keyway/internal/repository/memory"
+	"github.com/bankai-tensei/go-keyway/internal/service"
+	"github.com/bankai-tensei/go-keyway/internal/service/servicetest"
+)
+
+{{if .HasReadOnly -}}
+func newTest{{.Go}}Service({{if .HasRefs}}t *testing.T{{end}}) (*service.{{.Go}}Service, *servicetest.Clock, *countingTx) {
+	svc, clock, tx, _ := newTest{{.Go}}ServiceRepo({{if .HasRefs}}t{{end}})
+	return svc, clock, tx
+}
+
+// newTest{{.Go}}ServiceRepo also returns the repository, through which a test
+// stores the server-managed fields that the service's own methods would set.
+func newTest{{.Go}}ServiceRepo({{if .HasRefs}}t *testing.T{{end}}) (*service.{{.Go}}Service, *servicetest.Clock, *countingTx, *memory.Repo[domain.{{.Go}}]) {
+{{- else -}}
+func newTest{{.Go}}Service({{if .HasRefs}}t *testing.T{{end}}) (*service.{{.Go}}Service, *servicetest.Clock, *countingTx) {
+{{- end}}
+{{- if .HasRefs}}
+	t.Helper()
+{{- end}}
+	repo := memory.New(func(x domain.{{.Go}}) uuid.UUID { return x.ID })
+{{- range .Parents}}
+	{{.Var}} := memory.New(func(x domain.{{.Go}}) uuid.UUID { return x.ID })
+{{- end}}
+{{- if .HasRefs}}
+	servicetest.Seed{{.Go}}Refs(t{{range .Parents}}, {{.Var}}{{end}})
+{{- end}}
+	clock, tx := servicetest.NewClock(), &countingTx{}
+	return service.New{{.Go}}Service(repo, tx, clock.Now, servicetest.IDs(){{range .Parents}}, {{.Var}}{{end}}), clock, tx{{if .HasReadOnly}}, repo{{end}}
+}
+
+{{if .HasReadOnly -}}
+// want{{.Go}} is the entity the service must build from in, with the
+// server-managed fields at the initial values of a new {{.Human}} (keep them in
+// step with initial{{.Go}}State in internal/service/{{.Singular}}.go).
+{{- else -}}
+// want{{.Go}} is the entity the service must build from in.
+{{- end}}
+func want{{.Go}}(id uuid.UUID, in service.{{.Go}}Input, createdAt, updatedAt time.Time) domain.{{.Go}} {
+	return domain.{{.Go}}{
+		ID: id,
+{{- range .Fields}}
+		{{.Go}}: {{if .ReadOnly}}{{.ZeroValue}}{{else}}{{.Norm (print "in." .Go)}}{{end}},
+{{- end}}
+		CreatedAt: domain.NormalizeTime(createdAt),
+		UpdatedAt: domain.NormalizeTime(updatedAt),
+	}
+}
+
+func assert{{.Go}}(t *testing.T, got, want domain.{{.Go}}) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got  %+v\nwant %+v", got, want)
+	}
+}
+
+func Test{{.Go}}Service_CreateGet(t *testing.T) {
+	svc, clock, tx := newTest{{.Go}}Service({{if .HasRefs}}t{{end}})
+	in := servicetest.{{.Go}}Input(1)
+	created, err := svc.Create(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tx.runs != 1 {
+		t.Errorf("Create ran %d transactions, want 1", tx.runs)
+	}
+	want := want{{.Go}}(servicetest.ID(1), in, clock.Now(), clock.Now())
+	assert{{.Go}}(t, created, want)
+	got, err := svc.Get(t.Context(), created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert{{.Go}}(t, got, want)
+
+	_, err = svc.Get(t.Context(), servicetest.ID(99))
+	wantErr(t, err, domain.ErrNotFound)
+}
+
+func Test{{.Go}}Service_Update(t *testing.T) {
+	svc, clock, tx := newTest{{.Go}}Service({{if .HasRefs}}t{{end}})
+	created, err := svc.Create(t.Context(), servicetest.{{.Go}}Input(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	createdAt := clock.Now()
+	clock.Advance(time.Hour)
+	tx.runs = 0 // Create ran one
+	in := servicetest.{{.Go}}Input(2)
+	updated, err := svc.Update(t.Context(), created.ID, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := want{{.Go}}(created.ID, in, createdAt, clock.Now())
+	assert{{.Go}}(t, updated, want)
+	got, err := svc.Get(t.Context(), created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert{{.Go}}(t, got, want)
+	if tx.runs != 1 {
+		t.Errorf("Update ran %d transactions, want 1", tx.runs)
+	}
+
+	_, err = svc.Update(t.Context(), servicetest.ID(99), in)
+	wantErr(t, err, domain.ErrNotFound)
+}
+{{- if .HasReadOnly}}
+
+// Update replaces the client-writable fields only: it keeps the stored
+// server-managed fields (here put in another state through the repository,
+// as the service's own methods would: servicetest.{{.Go}}ServerState) instead
+// of resetting them.
+func Test{{.Go}}Service_UpdateKeepsServerManagedFields(t *testing.T) {
+	svc, clock, _, repo := newTest{{.Go}}ServiceRepo({{if .HasRefs}}t{{end}})
+	created, err := svc.Create(t.Context(), servicetest.{{.Go}}Input(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := servicetest.{{.Go}}ServerState(created)
+{{- range .ReadOnlyFields}}
+	if reflect.DeepEqual(stored.{{.Go}}, created.{{.Go}}) {
+		t.Fatal("servicetest.{{$.Go}}ServerState left {{.Go}} as Create sets it; return another state there, or Update could reset it unnoticed")
+	}
+{{- end}}
+	if err := repo.Update(t.Context(), stored); err != nil {
+		t.Fatal(err)
+	}
+	clock.Advance(time.Hour)
+	in := servicetest.{{.Go}}Input(2)
+	updated, err := svc.Update(t.Context(), created.ID, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := want{{.Go}}(created.ID, in, created.CreatedAt, clock.Now())
+{{- range .ReadOnlyFields}}
+	want.{{.Go}} = stored.{{.Go}}
+{{- end}}
+	assert{{.Go}}(t, updated, want)
+	got, err := svc.Get(t.Context(), created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert{{.Go}}(t, got, want)
+}
+{{- end}}
+
+{{- if .InputHasTime}}
+
+// Times whose UTC year is outside 1..9999 cannot be returned as JSON or
+// stored by every repository: Create and Update reject them with the
+// field's JSON pointer and store nothing.
+func Test{{.Go}}Service_TimeOutOfRange(t *testing.T) {
+	for _, v := range outOfRangeTimes {
+		for _, tt := range []struct {
+			field string
+			set   func(*service.{{.Go}}Input)
+		}{
+{{- range .InputFields}}{{if .IsTime}}
+			{"/{{.Name}}", func(in *service.{{$.Go}}Input) { in.{{.Go}} = {{if .Nullable}}&{{end}}v }},
+{{- end}}{{end}}
+		} {
+			svc, _, _ := newTest{{.Go}}Service({{if .HasRefs}}t{{end}})
+			created, err := svc.Create(t.Context(), servicetest.{{.Go}}Input(1))
+			if err != nil {
+				t.Fatal(err)
+			}
+			in := servicetest.{{.Go}}Input(1)
+			tt.set(&in)
+			_, err = svc.Create(t.Context(), in)
+			wantFieldError(t, err, tt.field)
+			_, err = svc.Update(t.Context(), created.ID, in)
+			wantFieldError(t, err, tt.field)
+			got, err := svc.Get(t.Context(), created.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assert{{.Go}}(t, got, created)
+		}
+	}
+}
+{{- end}}
+
+{{- if .HasRefs}}
+
+// A reference must name a stored item (there is no foreign key; the service
+// checks it): Create and Update reject an unknown ID with the field's JSON
+// pointer and store nothing.
+func Test{{.Go}}Service_UnknownReference(t *testing.T) {
+	for _, tt := range []struct {
+		field string
+		set   func(*service.{{.Go}}Input)
+	}{
+{{- range .RefFields}}
+		{"/{{.Name}}", func(in *service.{{$.Go}}Input) { in.{{.Go}} = {{if .Nullable}}ptr(servicetest.ID(999)){{else}}servicetest.ID(999){{end}} }},
+{{- end}}
+	} {
+		svc, _, _ := newTest{{.Go}}Service(t)
+		created, err := svc.Create(t.Context(), servicetest.{{.Go}}Input(1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := servicetest.{{.Go}}Input(1)
+		tt.set(&in)
+		_, err = svc.Create(t.Context(), in)
+		wantFieldError(t, err, tt.field)
+		_, err = svc.Update(t.Context(), created.ID, in)
+		wantFieldError(t, err, tt.field)
+		got, err := svc.Get(t.Context(), created.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assert{{.Go}}(t, got, created)
+		page, err := svc.List(t.Context(), domain.ListParams{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Items) != 1 {
+			t.Fatalf("%s: %d {{.HumanPlural}} stored, want 1 (the rejected Create stored one)", tt.field, len(page.Items))
+		}
+	}
+}
+{{- end}}
+
+func Test{{.Go}}Service_Delete(t *testing.T) {
+	svc, _, _ := newTest{{.Go}}Service({{if .HasRefs}}t{{end}})
+	created, err := svc.Create(t.Context(), servicetest.{{.Go}}Input(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Delete(t.Context(), created.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, err = svc.Get(t.Context(), created.ID)
+	wantErr(t, err, domain.ErrNotFound)
+	wantErr(t, svc.Delete(t.Context(), created.ID), domain.ErrNotFound)
+}
+
+func Test{{.Go}}Service_List(t *testing.T) {
+	svc, _, _ := newTest{{.Go}}Service({{if .HasRefs}}t{{end}})
+	const total = domain.DefaultLimit + 1
+	for n := 1; n <= total; n++ {
+		if _, err := svc.Create(t.Context(), servicetest.{{.Go}}Input(n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Limit 0 means domain.DefaultLimit.
+	page, err := svc.List(t.Context(), domain.ListParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != domain.DefaultLimit || page.Items[0].ID != servicetest.ID(total) || page.NextCursor == "" {
+		t.Fatalf("default page: %d items, first %s, cursor %q", len(page.Items), page.Items[0].ID, page.NextCursor)
+	}
+
+	// Paging walks every item exactly once, newest first.
+	var ids []uuid.UUID
+	p := domain.ListParams{Limit: 8}
+	for {
+		page, err := svc.List(t.Context(), p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range page.Items {
+			ids = append(ids, x.ID)
+		}
+		if page.NextCursor == "" {
+			break
+		}
+		p.Cursor = page.NextCursor
+	}
+	if len(ids) != total {
+		t.Fatalf("paged %d items, want %d", len(ids), total)
+	}
+	for i, id := range ids {
+		if want := servicetest.ID(total - i); id != want {
+			t.Fatalf("item %d = %s, want %s", i, id, want)
+		}
+	}
+
+	for _, limit := range []int{-1, domain.MaxLimit + 1} {
+		_, err := svc.List(t.Context(), domain.ListParams{Limit: limit})
+		wantErr(t, err, domain.ErrInvalidArgument)
+	}
+	_, err = svc.List(t.Context(), domain.ListParams{Cursor: "not-a-cursor"})
+	wantErr(t, err, domain.ErrInvalidCursor)
+}

@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS {{.Plural}} (
+    id uuid PRIMARY KEY,
+{{- range .Fields}}
+    {{.Name}} {{.SQLType}},
+{{- end}}
+    created_at timestamptz NOT NULL,
+    updated_at timestamptz NOT NULL
+);

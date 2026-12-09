@@ -1,0 +1,48 @@
+package contracttest
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/bankai-tensei/go-keyway/internal/domain"
+)
+
+// {{.Go}}Harness returns the Harness for domain.{{.Go}}.
+// Set ListSettle on the result if the store's List is eventually consistent.
+func {{.Go}}Harness(repo CRUD[domain.{{.Go}}], reset func(context.Context) error) Harness[domain.{{.Go}}] {
+	return Harness[domain.{{.Go}}]{
+		Repo:  repo,
+		Reset: reset,
+		ID:    func(x domain.{{.Go}}) uuid.UUID { return x.ID },
+		New: func(id uuid.UUID, n int) domain.{{.Go}} {
+			at := fixtureTime(n)
+			x := domain.{{.Go}}{
+				ID: id,
+{{- range .Fields}}{{if .Required}}
+				{{.Go}}: {{.FixtureValue}},
+{{- end}}{{end}}
+				CreatedAt: at,
+				UpdatedAt: at.Add(time.Minute),
+			}
+{{- if .HasNullable}}
+			if n%2 == 1 {
+{{- range .Fields}}{{if .Nullable}}
+				x.{{.Go}} = ptr({{.FixtureValue}})
+{{- end}}{{end}}
+			}
+{{- end}}
+			return x
+		},
+		Mutate: func(x domain.{{.Go}}) domain.{{.Go}} {
+{{- range .Fields}}
+			{{.MutateStmt}}
+{{- end}}
+			x.CreatedAt = x.CreatedAt.Add(-fixtureStep)
+			x.UpdatedAt = x.UpdatedAt.Add(fixtureStep)
+			return x
+		},
+	}
+}

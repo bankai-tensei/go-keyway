@@ -1,0 +1,62 @@
+package dynamo
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+
+	"github.com/bankai-tensei/go-keyway/internal/domain"
+	gen "github.com/bankai-tensei/go-keyway/internal/gen/dynamo"
+	"github.com/bankai-tensei/go-keyway/internal/platform/ddb"
+)
+
+// {{.Go}}Repository stores domain.{{.Go}} in the {{.Plural}} table
+// (db/dynamo/{{.Plural}}.yaml).
+//
+// gen.{{.PluralGo}}Item has the same fields in the same order as
+// domain.{{.Go}}, so the two convert into each other directly; if the
+// declaration and the entity drift apart, the conversions stop compiling.
+type {{.Go}}Repository struct {
+	t gen.{{.PluralGo}}Table
+}
+
+// New{{.Go}}Repository returns a {{.Go}}Repository on db.
+func New{{.Go}}Repository(db ddb.DB) *{{.Go}}Repository {
+	return &{{.Go}}Repository{t: gen.New{{.PluralGo}}Table(db)}
+}
+
+// Create stores a new {{.Human}}. An existing ID → domain.ErrConflict.
+func (r *{{.Go}}Repository) Create(ctx context.Context, x domain.{{.Go}}) error {
+	return mapErr("create {{.Human}}", x.ID, r.t.Create(ctx, gen.{{.PluralGo}}Item(x)))
+}
+
+// Get returns {{.A}} {{.Human}} (strongly consistent), or domain.ErrNotFound.
+func (r *{{.Go}}Repository) Get(ctx context.Context, id uuid.UUID) (domain.{{.Go}}, error) {
+	it, err := r.t.Get(ctx, id)
+	if err != nil {
+		return domain.{{.Go}}{}, mapErr("get {{.Human}}", id, err)
+	}
+	return domain.{{.Go}}(it), nil
+}
+
+// List returns one page of {{.HumanPlural}}, newest ID first (eventually
+// consistent).
+func (r *{{.Go}}Repository) List(ctx context.Context, p domain.ListParams) (domain.Page[domain.{{.Go}}], error) {
+	query := func(ctx context.Context, after *uuid.UUID, limit int) ([]gen.{{.PluralGo}}Item, error) {
+		return r.t.QueryList(ctx, gen.{{.PluralGo}}ListQuery{After: after, Limit: limit})
+	}
+	toDomain := func(it gen.{{.PluralGo}}Item) domain.{{.Go}} { return domain.{{.Go}}(it) }
+	id := func(x domain.{{.Go}}) uuid.UUID { return x.ID }
+	return list(ctx, "list {{.HumanPlural}}", p, query, toDomain, id)
+}
+
+// Update replaces every field of an existing {{.Human}}, or returns
+// domain.ErrNotFound without creating it.
+func (r *{{.Go}}Repository) Update(ctx context.Context, x domain.{{.Go}}) error {
+	return mapErr("update {{.Human}}", x.ID, r.t.Replace(ctx, gen.{{.PluralGo}}Item(x)))
+}
+
+// Delete removes {{.A}} {{.Human}}, or returns domain.ErrNotFound.
+func (r *{{.Go}}Repository) Delete(ctx context.Context, id uuid.UUID) error {
+	return mapErr("delete {{.Human}}", id, r.t.Delete(ctx, id))
+}

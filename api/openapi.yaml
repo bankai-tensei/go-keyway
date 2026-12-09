@@ -1,0 +1,491 @@
+openapi: 3.0.3
+info:
+  title: go-keyway API
+  version: 0.1.0
+  description: |
+    The single source of truth for the HTTP API.
+    Edit this file, then run `make generate`.
+
+    Retention of notes: when the server sets NOTES_RETENTION (a duration,
+    e.g. 720h), notes are deleted automatically once they are older than
+    that, measured from created_at, by an hourly cleanup. By default
+    (NOTES_RETENTION unset or 0) notes are kept until deleted.
+paths:
+  /healthz:
+    get:
+      operationId: getHealthz
+      summary: Liveness check
+      tags:
+        - health
+      responses:
+        "200":
+          description: The service is up.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+        "500":
+          $ref: "#/components/responses/Internal"
+    head:
+      operationId: headHealthz
+      summary: Liveness check without a body (uptime checkers and CDNs probe with HEAD)
+      tags:
+        - health
+      responses:
+        "200":
+          description: The service is up.
+  /notes:
+    get:
+      operationId: listNotes
+      summary: List notes, newest first
+      tags:
+        - notes
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of notes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NoteList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/Internal"
+    post:
+      operationId: createNote
+      summary: Create a note
+      tags:
+        - notes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteInput"
+      responses:
+        "201":
+          description: The created note.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /notes/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      operationId: getNote
+      summary: Get a note
+      tags:
+        - notes
+      responses:
+        "200":
+          description: The note.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+    put:
+      operationId: updateNote
+      summary: Replace a note
+      tags:
+        - notes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteInput"
+      responses:
+        "200":
+          description: The updated note.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+    delete:
+      operationId: deleteNote
+      summary: Delete a note
+      tags:
+        - notes
+      responses:
+        "204":
+          description: The note was deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /bookmarks:
+    get:
+      operationId: listBookmarks
+      summary: List bookmarks, newest first
+      tags:
+        - bookmarks
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of bookmarks.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookmarkList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/Internal"
+    post:
+      operationId: createBookmark
+      summary: Create a bookmark
+      tags:
+        - bookmarks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookmarkInput"
+      responses:
+        "201":
+          description: The created bookmark.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bookmark"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /bookmarks/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      operationId: getBookmark
+      summary: Get a bookmark
+      tags:
+        - bookmarks
+      responses:
+        "200":
+          description: The bookmark.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bookmark"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+    put:
+      operationId: updateBookmark
+      summary: Replace a bookmark
+      tags:
+        - bookmarks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookmarkInput"
+      responses:
+        "200":
+          description: The updated bookmark.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bookmark"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+    delete:
+      operationId: deleteBookmark
+      summary: Delete a bookmark
+      tags:
+        - bookmarks
+      responses:
+        "204":
+          description: The bookmark was deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+components:
+  parameters:
+    # Opaque pagination cursor returned as next_cursor by list operations.
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque cursor from a previous page's next_cursor. Omit for the first page.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 512
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum number of items to return.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    # Path parameter of every /<resource>/{id} path.
+    ID:
+      name: id
+      in: path
+      required: true
+      description: The resource ID (UUIDv7).
+      schema:
+        type: string
+        format: uuid
+  responses:
+    # Every error response is an RFC 9457 problem document.
+    BadRequest:
+      description: The request is invalid.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: The resource does not exist.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Conflict:
+      description: The request conflicts with the current state of the resource.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Internal:
+      description: Unexpected server error.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    Health:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          description: Always "ok" when the process is serving.
+          example: ok
+    Problem:
+      description: RFC 9457 problem details.
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - request_id
+      properties:
+        type:
+          type: string
+          description: URI reference identifying the problem type.
+          example: about:blank
+        title:
+          type: string
+          description: Short, human-readable summary of the problem type.
+        status:
+          type: integer
+          description: HTTP status code.
+        detail:
+          type: string
+          description: Human-readable explanation specific to this occurrence.
+        instance:
+          type: string
+          description: URI reference identifying this occurrence.
+        request_id:
+          type: string
+          description: Request ID, also returned in the X-Request-Id header and written to every log line.
+        code:
+          type: string
+          description: Stable snake_case reason of a 409 Conflict that the service explains (for example no_copy_available); absent when the conflict has no specific reason. Compare this, not detail, in client code.
+          example: no_copy_available
+        errors:
+          type: array
+          description: Field-level validation errors.
+          items:
+            $ref: "#/components/schemas/FieldError"
+    FieldError:
+      type: object
+      required:
+        - field
+        - message
+      properties:
+        field:
+          type: string
+          description: Name or JSON pointer of the offending field.
+        message:
+          type: string
+    Note:
+      type: object
+      required:
+        - id
+        - title
+        - body
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        body:
+          type: string
+        published_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    NoteInput:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+        - body
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        body:
+          type: string
+        published_at:
+          type: string
+          format: date-time
+          nullable: true
+    NoteList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Note"
+        next_cursor:
+          type: string
+          description: Cursor for the next page. Present only when more items follow.
+    Bookmark:
+      type: object
+      required:
+        - id
+        - url
+        - title
+        - archived
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        url:
+          type: string
+          minLength: 1
+          maxLength: 255
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        archived:
+          type: boolean
+        read_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    BookmarkInput:
+      type: object
+      additionalProperties: false
+      required:
+        - url
+        - title
+        - archived
+      properties:
+        url:
+          type: string
+          minLength: 1
+          maxLength: 255
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        archived:
+          type: boolean
+        read_at:
+          type: string
+          format: date-time
+          nullable: true
+    BookmarkList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Bookmark"
+        next_cursor:
+          type: string
+          description: Cursor for the next page. Present only when more items follow.

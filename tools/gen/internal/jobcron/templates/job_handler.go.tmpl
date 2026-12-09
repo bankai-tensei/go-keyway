@@ -1,0 +1,20 @@
+package job
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/bankai-tensei/go-keyway/internal/domain"
+	"github.com/bankai-tensei/go-keyway/internal/service"
+)
+
+// {{.Go}} handles domain.{{.Go}}Job (registered in internal/app/jobs.go).
+// Keep it thin: call one method of svc and return its error. An error makes
+// the message be redelivered (then dead-lettered), so that method must be
+// idempotent.
+func {{.Go}}(svc *service.{{.ServiceGo}}Service) func(context.Context, domain.{{.Go}}Job) error {
+	return func(ctx context.Context, p domain.{{.Go}}Job) error {
+		// TODO(gen job): replace with a call to svc, e.g. return svc.{{.Go}}(ctx, p.{{.IDField}})
+		return fmt.Errorf("job %q: %w", p.JobName(), ErrNotImplemented)
+	}
+}

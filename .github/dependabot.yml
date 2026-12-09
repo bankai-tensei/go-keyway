@@ -1,0 +1,26 @@
+# Dependency update PRs. Each PR must pass `make ci` like any other change.
+# Not covered (bump by hand, see AGENTS.md): tools/tools.mod (oapi-codegen,
+# sqlc) and GOLANGCI_LINT_VERSION in .github/workflows/ci.yml.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directories: ["/", "/infra"]
+    schedule:
+      interval: weekly
+    groups:
+      go:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /infra
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

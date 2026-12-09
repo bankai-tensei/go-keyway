@@ -1,0 +1,52 @@
+# Keep this workflow thin: everything that matters runs in `make ci`,
+# which is exercised locally too. Postgres and DynamoDB Local come from
+# compose.yaml (started by `make test-contract`), not service containers.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOLANGCI_LINT_VERSION: v2.15.0
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tools/tools.sum
+            infra/go.sum
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: infra/package-lock.json
+
+      # Pinned: the version (and the install script, fetched at the same
+      # tag, not HEAD). The lint config and lint-selftest are written
+      # against this version; bump both together.
+      - name: Install golangci-lint
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/golangci/golangci-lint/${GOLANGCI_LINT_VERSION}/install.sh" \
+            | sh -s -- -b "$(go env GOPATH)/bin" "$GOLANGCI_LINT_VERSION"
+          golangci-lint version | grep -F "version ${GOLANGCI_LINT_VERSION#v} "
+
+      - name: make ci
+        run: make ci

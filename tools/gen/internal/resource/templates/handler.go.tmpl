@@ -1,0 +1,93 @@
+package handler
+
+import (
+	"context"
+
+	"github.com/bankai-tensei/go-keyway/internal/domain"
+	"github.com/bankai-tensei/go-keyway/internal/gen/api"
+	"github.com/bankai-tensei/go-keyway/internal/service"
+)
+
+// {{.Go}}Handler serves /{{.Plural}}.
+type {{.Go}}Handler struct {
+	svc *service.{{.Go}}Service
+}
+
+// New{{.Go}}Handler returns a {{.Go}}Handler.
+func New{{.Go}}Handler(svc *service.{{.Go}}Service) {{.Go}}Handler {
+	return {{.Go}}Handler{svc: svc}
+}
+
+// List{{.PluralGo}} serves GET /{{.Plural}}.
+func (h {{.Go}}Handler) List{{.PluralGo}}(ctx context.Context, req api.List{{.PluralGo}}RequestObject) (api.List{{.PluralGo}}ResponseObject, error) {
+	page, err := h.svc.List(ctx, domain.ListParams{Cursor: value(req.Params.Cursor), Limit: value(req.Params.Limit)})
+	if err != nil {
+		return nil, err
+	}
+	return api.List{{.PluralGo}}200JSONResponse({{.Lower}}ListResponse(page)), nil
+}
+
+// Create{{.Go}} serves POST /{{.Plural}}.
+func (h {{.Go}}Handler) Create{{.Go}}(ctx context.Context, req api.Create{{.Go}}RequestObject) (api.Create{{.Go}}ResponseObject, error) {
+	item, err := h.svc.Create(ctx, {{.Lower}}Input(*req.Body))
+	if err != nil {
+		return nil, err
+	}
+	return api.Create{{.Go}}201JSONResponse({{.Lower}}Response(item)), nil
+}
+
+// Get{{.Go}} serves GET /{{.Plural}}/{id}.
+func (h {{.Go}}Handler) Get{{.Go}}(ctx context.Context, req api.Get{{.Go}}RequestObject) (api.Get{{.Go}}ResponseObject, error) {
+	item, err := h.svc.Get(ctx, req.ID)
+	if err != nil {
+		return nil, err
+	}
+	return api.Get{{.Go}}200JSONResponse({{.Lower}}Response(item)), nil
+}
+
+// Update{{.Go}} serves PUT /{{.Plural}}/{id}.
+func (h {{.Go}}Handler) Update{{.Go}}(ctx context.Context, req api.Update{{.Go}}RequestObject) (api.Update{{.Go}}ResponseObject, error) {
+	item, err := h.svc.Update(ctx, req.ID, {{.Lower}}Input(*req.Body))
+	if err != nil {
+		return nil, err
+	}
+	return api.Update{{.Go}}200JSONResponse({{.Lower}}Response(item)), nil
+}
+
+// Delete{{.Go}} serves DELETE /{{.Plural}}/{id}.
+func (h {{.Go}}Handler) Delete{{.Go}}(ctx context.Context, req api.Delete{{.Go}}RequestObject) (api.Delete{{.Go}}ResponseObject, error) {
+	if err := h.svc.Delete(ctx, req.ID); err != nil {
+		return nil, err
+	}
+	return api.Delete{{.Go}}204Response{}, nil
+}
+
+// {{.Lower}}Input maps the request body to the service input.
+func {{.Lower}}Input(b api.{{.Go}}Input) service.{{.Go}}Input {
+	return service.{{.Go}}Input{
+{{- range .InputFields}}
+		{{.Go}}: b.{{.Go}},
+{{- end}}
+	}
+}
+
+// {{.Lower}}Response maps the entity to the response body.
+func {{.Lower}}Response(x domain.{{.Go}}) api.{{.Go}} {
+	return api.{{.Go}}{
+		ID: x.ID,
+{{- range .Fields}}
+		{{.Go}}: x.{{.Go}},
+{{- end}}
+		CreatedAt: x.CreatedAt,
+		UpdatedAt: x.UpdatedAt,
+	}
+}
+
+// {{.Lower}}ListResponse maps a page of entities to the response body.
+func {{.Lower}}ListResponse(p domain.Page[domain.{{.Go}}]) api.{{.Go}}List {
+	items := make([]api.{{.Go}}, 0, len(p.Items))
+	for _, x := range p.Items {
+		items = append(items, {{.Lower}}Response(x))
+	}
+	return api.{{.Go}}List{Items: items, NextCursor: optional(p.NextCursor)}
+}

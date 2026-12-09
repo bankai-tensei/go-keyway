@@ -1,0 +1,14 @@
+//go:build contract
+
+package pg
+
+import (
+	"testing"
+
+	"github.com/bankai-tensei/go-keyway/internal/repository/contracttest"
+)
+
+func Test{{.Go}}Contract(t *testing.T) {
+	repo := New{{.Go}}Repository(testDB)
+	contracttest.RunCRUD(t, contracttest.{{.Go}}Harness(repo, resetTable("{{.Plural}}")))
+}

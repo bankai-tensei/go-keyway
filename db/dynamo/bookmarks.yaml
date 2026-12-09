@@ -1,0 +1,19 @@
+# DynamoDB table for domain.Bookmark (one resource = one file = one table).
+# Format: docs/agents/dynamo.md. After editing: make generate.
+table: bookmarks
+attributes:
+  id: uuid
+  url: string
+  title: string
+  archived: bool
+  read_at: time?
+  created_at: time
+  updated_at: time
+key:
+  pk: id
+indexes:
+  # List: every item newest first (fixed partition, sorted by id = UUIDv7).
+  # To list per owner instead, replace {const: all} with an attribute, e.g. owner_id.
+  list:
+    pk: {const: all}
+    sk: id
