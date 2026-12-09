@@ -1,0 +1,13 @@
+# Golden-test declaration in the shape `gen resource --store=dynamo`
+# produces: id primary key, constant-partition GSI sorted by id.
+table: notes_list
+attributes:
+  id: uuid
+  title: string
+  created_at: time
+key:
+  pk: id
+indexes:
+  list:
+    pk: {const: all}
+    sk: id

@@ -1,0 +1,393 @@
+# golangci-lint v2 configuration.
+#
+# The depguard rules below ARE the layer rules described in docs/agents/lint.md 「層のルール（depguard）」.
+# depguard matches `files` globs against ABSOLUTE file paths and silently
+# ignores a glob that matches nothing, so every rule is exercised by
+# `make lint-selftest` (tools/lint/selftest). When you add or change a rule,
+# add a case there too.
+version: "2"
+
+run:
+  build-tags:
+    - contract
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose
+    - copyloopvar
+    - depguard
+    - errname
+    - errorlint
+    - exhaustive
+    - forbidigo
+    - gosec
+    - misspell
+    - nilerr
+    - noctx
+    - nolintlint
+    - predeclared
+    - rowserrcheck
+    - sloglint
+    - sqlclosecheck
+    - unconvert
+    - usestdlibvars
+    - wastedassign
+
+  settings:
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+
+    exhaustive:
+      default-signifies-exhaustive: true
+
+    # SQL built by string formatting (G201) or concatenation (G202). Only
+    # these two rules: the rest of gosec reports 130+ findings in tools/
+    # and tests that are not risks here. Limitation: gosec recognises the
+    # database/sql methods only, not pgx (pool.Exec(ctx, "... "+x) is not
+    # reported), so for the pgx code the guard is structural: SQL lives in
+    # db/queries (sqlc) and internal/repository/pg (pgaccess), and
+    # handlers/services cannot import a pool (depguard).
+    gosec:
+      includes:
+        - G201
+        - G202
+
+    sloglint:
+      # No global logger: loggers are passed explicitly.
+      no-global: all
+      # Use the *Context methods so the request ID reaches every record.
+      context: scope
+
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^os\.(Getenv|LookupEnv|Environ)$
+          msg: read configuration in internal/platform/config only
+        - pattern: ^log\.(Print|Printf|Println|Fatal|Fatalf|Fatalln|Panic|Panicf|Panicln)$
+          msg: use the *slog.Logger passed to you
+        - pattern: ^fmt\.Print(f|ln)?$
+          msg: use the *slog.Logger passed to you (tools/ and cmd/ may print)
+        # The rules below are scoped by path in `exclusions.rules`, which
+        # match the beginning of each msg: change both together (every
+        # scope is proven by a case in tools/lint/selftest).
+        # internal/service and internal/handler only (AGENTS.md 「service と handler の分担」).
+        - pattern: ^time\.(Now|Since|Until)$
+          pkg: ^time$
+          msg: services take the time from the injected service.Clock (s.clock()); handlers take none (cron handlers use ev.ScheduledTime)
+        # internal/service only (tests too): waiting on the real clock makes
+        # the injected Clock a lie and tests slow or flaky.
+        - pattern: ^time\.(After|AfterFunc|Tick|NewTimer|NewTicker|Sleep)$
+          pkg: ^time$
+          msg: services do not wait on the real clock; return and let the caller retry (a job is redelivered by SQS), and take deadlines from ctx
+        # Every constructor of a NEW id. The deterministic ones (NewSHA1,
+        # NewMD5, NewHash: same input, same UUID) stay allowed; generated
+        # service tests use NewSHA1 for uuid-typed field values.
+        - pattern: ^uuid\.New(String|Random(FromReader)?|UUID|V[0-9]+(FromReader)?|DCE\w+)?$
+          pkg: ^github\.com/google/uuid$
+          msg: services create IDs with the injected service.IDGenerator (s.newID()); handlers create none
+        # internal/** except tests: only cmd/* creates a root context.
+        - pattern: ^context\.(Background|TODO)$
+          pkg: ^context$
+          msg: pass on the ctx you were given; it carries the transaction, the request_id and the cancellation (only cmd/* creates a root context)
+        # internal/handler only (docs/agents/api.md 「エラー」).
+        - pattern: ^api\.\w+[45][0-9][0-9]\w*Response$
+          pkg: /internal/gen/api$
+          msg: handlers return nil, err on failure; internal/apperr picks the status and writes the problem+json
+        # Everywhere except internal/domain (docs/agents/testing.md 「repository の契約」).
+        - pattern: ^domain\.DecodeCursor$
+          msg: read the cursor with domain.ListParams.After (an empty cursor means the first page)
+        # Everywhere except internal/platform/awsclient (docs/agents/dynamo.md 「ローカルか AWS か」).
+        - pattern: ^config\.LoadDefaultConfig$
+          pkg: ^github\.com/aws/aws-sdk-go-v2/config$
+          msg: the AWS SDK configuration is loaded once by awsclient.LoadConfig and passed down
+        # Everywhere (docs/agents/api.md 「検証の細部」): process-wide state.
+        - pattern: ^openapi3\.DefineStringFormat
+          pkg: ^github\.com/getkin/kin-openapi/openapi3$
+          msg: register string formats per validator (requestValidatorOptions in internal/app/api.go), not process-wide
+
+    depguard:
+      rules:
+        # handler → service only. Storage details never reach HTTP code.
+        handler:
+          files:
+            - "**/internal/handler/**"
+          deny:
+            - pkg: github.com/bankai-tensei/go-keyway/internal/repository
+              desc: handlers call services, never repositories
+            - pkg: github.com/bankai-tensei/go-keyway/internal/gen/pg
+              desc: storage code belongs in internal/repository
+            - pkg: github.com/bankai-tensei/go-keyway/internal/gen/dynamo
+              desc: storage code belongs in internal/repository
+            - pkg: github.com/jackc/pgx
+              desc: storage code belongs in internal/repository
+            - pkg: github.com/aws/aws-sdk-go-v2
+              desc: AWS clients belong in internal/platform or internal/repository
+
+        # Job and cron handlers are not HTTP handlers.
+        handler-job-cron:
+          files:
+            - "**/internal/handler/job/**"
+            - "**/internal/handler/cron/**"
+          deny:
+            - pkg: net/http
+              desc: job/cron handlers are func(ctx, payload) error, not HTTP
+            - pkg: github.com/bankai-tensei/go-keyway/internal/gen/api
+              desc: job/cron handlers do not use the HTTP API types
+
+        # Business logic is transport- and storage-agnostic.
+        service:
+          files:
+            - "**/internal/service/**"
+          deny:
+            - pkg: net/http
+              desc: services are transport-agnostic; HTTP lives in handler
+            - pkg: github.com/aws/aws-lambda-go
+              desc: Lambda code lives in internal/platform
+            - pkg: github.com/bankai-tensei/go-keyway/internal/gen
+              desc: services see domain types and repository interfaces only
+            - pkg: github.com/bankai-tensei/go-keyway/internal/handler
+              desc: dependencies point handler → service, not back
+            - pkg: github.com/jackc/pgx
+              desc: storage code belongs in internal/repository
+            - pkg: github.com/aws/aws-sdk-go-v2
+              desc: AWS clients belong in internal/platform or internal/repository
+
+        # internal/platform is infrastructure that internal/app wires in
+        # (pools, queues, Lambda adapters, middleware); handlers and services
+        # receive what they need through interfaces they define. The
+        # allow-list is empty: no handler or service imports any platform
+        # package today. If one genuinely must, list that package under
+        # `allow` (list-mode lax: a more specific allow wins over the deny)
+        # and add a must-not-fire case to tools/lint/selftest.
+        handler-service-platform:
+          list-mode: lax
+          files:
+            - "**/internal/handler/**"
+            - "**/internal/service/**"
+          deny:
+            - pkg: github.com/bankai-tensei/go-keyway/internal/platform
+              desc: handlers and services do not import internal/platform; define an interface in the service and let internal/app pass the platform implementation
+
+        # internal/repository is split out of `service` because every rule
+        # whose files match is applied: service code never imports a
+        # repository...
+        service-repository:
+          files:
+            - "**/internal/service/**"
+            - "!**/internal/service/**_test.go"
+            - "!**/internal/service/servicetest/**"
+          deny:
+            - pkg: github.com/bankai-tensei/go-keyway/internal/repository
+              desc: services define repository interfaces; internal/app wires implementations
+
+        # ...except that service TESTS and the test doubles in
+        # internal/service/servicetest use the reference repository
+        # (internal/repository/memory), and nothing else under
+        # internal/repository. servicetest is test-only (rule
+        # `test-helpers`), so memory never reaches production code.
+        service-test-repository:
+          list-mode: lax
+          files:
+            - "**/internal/service/**_test.go"
+            - "**/internal/service/servicetest/**"
+          allow:
+            - github.com/bankai-tensei/go-keyway/internal/repository/memory
+          deny:
+            - pkg: github.com/bankai-tensei/go-keyway/internal/repository
+              desc: service tests and servicetest may import internal/repository/memory (the test double) only
+
+        # Test helpers are imported by _test.go files only: servicetest (its
+        # doubles build on internal/repository/memory) and pgtest (it opens
+        # and empties the contract-test database).
+        test-helpers:
+          files:
+            - $all
+            - "!**/*_test.go"
+          deny:
+            - pkg: github.com/bankai-tensei/go-keyway/internal/service/servicetest
+              desc: servicetest holds test doubles; only _test.go files import it
+            - pkg: github.com/bankai-tensei/go-keyway/internal/platform/pgtest
+              desc: pgtest opens and empties the contract-test database; only _test.go files import it
+
+        # Repositories implement service interfaces structurally, without importing them.
+        repository:
+          files:
+            - "**/internal/repository/**"
+          deny:
+            - pkg: github.com/bankai-tensei/go-keyway/internal/service
+              desc: satisfy service interfaces structurally; internal/app checks the assignment
+            - pkg: github.com/bankai-tensei/go-keyway/internal/handler
+              desc: dependencies point handler → service → repository
+            - pkg: github.com/bankai-tensei/go-keyway/internal/app
+              desc: only cmd/* imports internal/app
+            - pkg: net/http
+              desc: repositories are transport-agnostic
+
+        # Platform is the bottom layer: generic infrastructure only.
+        platform:
+          files:
+            - "**/internal/platform/**"
+          deny:
+            - pkg: github.com/bankai-tensei/go-keyway/internal/handler
+              desc: platform must not depend on application layers
+            - pkg: github.com/bankai-tensei/go-keyway/internal/service
+              desc: platform must not depend on application layers
+            - pkg: github.com/bankai-tensei/go-keyway/internal/repository
+              desc: platform must not depend on application layers
+            - pkg: github.com/bankai-tensei/go-keyway/internal/app
+              desc: platform must not depend on application layers
+            - pkg: github.com/bankai-tensei/go-keyway/internal/apperr
+              desc: take an error-writer func instead (see httpmw.Recover)
+
+        # apperr maps errors to HTTP; it must not reach into business or storage code.
+        apperr:
+          files:
+            - "**/internal/apperr/**"
+          deny:
+            - pkg: github.com/bankai-tensei/go-keyway/internal/repository
+              desc: apperr maps domain errors only
+            - pkg: github.com/bankai-tensei/go-keyway/internal/service
+              desc: apperr maps domain errors only
+            - pkg: github.com/bankai-tensei/go-keyway/internal/handler
+              desc: apperr maps domain errors only
+            - pkg: github.com/bankai-tensei/go-keyway/internal/gen/pg
+              desc: apperr maps domain errors only
+            - pkg: github.com/bankai-tensei/go-keyway/internal/gen/dynamo
+              desc: apperr maps domain errors only
+
+        # domain is imported by everyone, so it imports (almost) nothing.
+        domain:
+          list-mode: strict
+          files:
+            - "**/internal/domain/**"
+          allow:
+            - $gostd
+            - github.com/google/uuid
+            - github.com/bankai-tensei/go-keyway/internal/domain # its own external tests
+
+        # cmd/* only wires config, logger and internal/app.
+        cmd:
+          list-mode: strict
+          files:
+            - "**/cmd/**"
+          allow:
+            - $gostd
+            - github.com/bankai-tensei/go-keyway/internal/app
+            - github.com/bankai-tensei/go-keyway/internal/platform
+
+        # Wiring is hand-written (AGENTS.md 「ファイルの置き場所」): no
+        # reflection and no DI container. Tests may compare with reflect.
+        app:
+          files:
+            - "**/internal/app/**"
+            - "!**/internal/app/**_test.go"
+          deny:
+            - pkg: reflect
+              desc: internal/app wires dependencies by hand (no reflection)
+            - pkg: go.uber.org/dig
+              desc: internal/app wires dependencies by hand (no DI container)
+            - pkg: go.uber.org/fx
+              desc: internal/app wires dependencies by hand (no DI container)
+            - pkg: github.com/google/wire
+              desc: internal/app wires dependencies by hand (no DI container)
+            - pkg: github.com/samber/do
+              desc: internal/app wires dependencies by hand (no DI container)
+
+        # Lambda specifics stay inside the two adapter packages (portability
+        # to other runtimes): lambdahttp (API Gateway) and lambdaevent (SQS,
+        # EventBridge Scheduler, direct invocation).
+        lambda:
+          files:
+            - $all
+            - "!**/internal/platform/lambdahttp/**"
+            - "!**/internal/platform/lambdaevent/**"
+            # httpmw's tests build API Gateway events to test the request-ID source.
+            - "!**/internal/platform/httpmw/**_test.go"
+          deny:
+            - pkg: github.com/aws/aws-lambda-go
+              desc: Lambda types and lambda.Start live in internal/platform/lambdahttp and internal/platform/lambdaevent only
+
+  exclusions:
+    generated: strict
+    presets:
+      - std-error-handling
+    paths:
+      - internal/gen
+    rules:
+      - path: internal/platform/config/
+        linters: [forbidigo]
+        text: os\.(Getenv|LookupEnv|Environ)
+      - path: internal/platform/lambdahttp/
+        linters: [forbidigo]
+        text: os\.LookupEnv
+      # test-gen derives its children's environment from the caller's,
+      # minus the project's variables (tools/gen/testgen environment()).
+      - path: ^tools/gen/testgen/
+        linters: [forbidigo]
+        text: os\.Environ
+      - path: (^|/)(tools|cmd)/
+        linters: [forbidigo]
+        text: fmt\.Print
+      - path: (^|/)tools/
+        linters: [sloglint]
+      - path: _test\.go$
+        linters: [noctx]
+      # Scopes of the forbidigo rules above. Each is proven by a case in
+      # tools/lint/selftest (a path regexp that matches nothing would
+      # silently widen or disable a rule).
+      # forbidigo reports the call as written in the source (import aliases
+      # included), so the exclusions match the rule's message instead.
+      - path-except: (^|/)internal/(service|handler)/
+        linters: [forbidigo]
+        text: 'because "services (take the time from the injected service\.Clock|create IDs with the injected)'
+      - path-except: (^|/)internal/service/
+        linters: [forbidigo]
+        text: 'because "services do not wait on the real clock'
+      # service.Now and service.NewID are the production Clock and IDGenerator.
+      - path: (^|/)internal/service/service\.go$
+        linters: [forbidigo]
+        text: 'because "services (take the time from the injected service\.Clock|create IDs with the injected)'
+      # Anchored: the application's internal/, not tools/gen/internal/ (the
+      # tools are CLIs and create their own root contexts).
+      - path-except: ^internal/
+        linters: [forbidigo]
+        text: 'because "pass on the ctx you were given'
+      - path: _test\.go$
+        linters: [forbidigo]
+        text: 'because "pass on the ctx you were given'
+      - path-except: (^|/)internal/handler/
+        linters: [forbidigo]
+        text: 'because "handlers return nil, err on failure'
+      - path: (^|/)internal/domain/
+        linters: [forbidigo]
+        text: 'because "read the cursor with domain\.ListParams\.After'
+      - path: (^|/)internal/platform/awsclient/
+        linters: [forbidigo]
+        text: 'because "the AWS SDK configuration is loaded once'
+
+issues:
+  # Show every issue: a truncated report hides depguard hits.
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+# Reported as "File is not properly formatted (gofmt|goimports)"; make fmt
+# fixes both (docs/agents/lint.md 「整形」). Plain `gofmt -l` is NOT the same check: it
+# does not simplify, so code it accepts can still fail here.
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    gofmt:
+      # gofmt -s (golangci-lint's default, stated so the difference from
+      # plain gofmt is visible): []T{T{...}} must be written []T{{...}}.
+      simplify: true
+    goimports:
+      local-prefixes:
+        - github.com/bankai-tensei/go-keyway
+  exclusions:
+    generated: strict
+    paths:
+      - internal/gen

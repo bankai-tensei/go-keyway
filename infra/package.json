@@ -1,0 +1,12 @@
+{
+  "name": "go-keyway-infra",
+  "private": true,
+  "description": "Pins the AWS CDK CLI used for synth/deploy of the go-keyway stack.",
+  "scripts": {
+    "cdk": "cdk",
+    "postinstall": "node -e \"require('fs').writeFileSync('node_modules/go.mod', 'module ignore\\n')\""
+  },
+  "devDependencies": {
+    "aws-cdk": "2.1149.0"
+  }
+}

@@ -1,0 +1,17 @@
+# build output
+dist/
+bootstrap
+*.zip
+
+# local environment
+.env
+
+# CDK
+infra/cdk.out/
+infra/node_modules/
+
+# OS / editor
+.DS_Store
+
+# agent worktrees
+.claude/worktrees/

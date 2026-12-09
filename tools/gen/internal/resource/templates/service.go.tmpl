@@ -1,0 +1,235 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/bankai-tensei/go-keyway/internal/domain"
+)
+
+// {{.Go}}Repository stores domain.{{.Go}}. Implementations satisfy it
+// structurally and pass contracttest.RunCRUD (see docs/agents/testing.md 「repository の契約」).
+type {{.Go}}Repository interface {
+	Create(ctx context.Context, item domain.{{.Go}}) error
+	Get(ctx context.Context, id uuid.UUID) (domain.{{.Go}}, error)
+	List(ctx context.Context, p domain.ListParams) (domain.Page[domain.{{.Go}}], error)
+	Update(ctx context.Context, item domain.{{.Go}}) error
+	Delete(ctx context.Context, id uuid.UUID) error
+}
+
+// {{.Go}}Input is the client-writable part of a domain.{{.Go}}, used by Create
+// and Update (a full replace).
+type {{.Go}}Input struct {
+{{- range .InputFields}}
+	{{.Go}} {{.GoType}}
+{{- end}}
+}
+{{- if .HasReadOnly}}
+
+// {{.Lower}}State is the server-managed part of a domain.{{.Go}}: the fields
+// the API returns but does not accept (readOnly in api/openapi.yaml). Create
+// starts from initial{{.Go}}State, Update keeps the stored values; change
+// them in service methods of your own (internal/service/{{.Singular}}_<topic>.go).
+type {{.Lower}}State struct {
+{{- range .ReadOnlyFields}}
+	{{.Go}} {{.GoType}}
+{{- end}}
+}
+
+// initial{{.Go}}State returns the server-managed fields of a new {{.Human}},
+// created from in at now (use them if the initial values depend on them).
+//
+// TODO(gen resource): the zero values below are placeholders. Set each field
+// to the value a new {{.Human}} starts with (e.g. a status "draft"), make
+// want{{.Go}} in internal/service/{{.Singular}}_test.go match, then delete
+// this comment. `go run ./tools/gen check` (make lint) fails until then.
+func initial{{.Go}}State(in {{.Go}}Input, now time.Time) {{.Lower}}State {
+	return {{.Lower}}State{
+{{- range .ReadOnlyFields}}
+		{{.Go}}: {{.ZeroValue}},
+{{- end}}
+	}
+}
+
+// {{.Lower}}StateOf returns the server-managed fields of x.
+func {{.Lower}}StateOf(x domain.{{.Go}}) {{.Lower}}State {
+	return {{.Lower}}State{
+{{- range .ReadOnlyFields}}
+		{{.Go}}: x.{{.Go}},
+{{- end}}
+	}
+}
+
+// {{.Lower}} builds the entity to store from in and the server-managed
+// fields st. Every time is normalized here.
+func (in {{.Go}}Input) {{.Lower}}(id uuid.UUID, st {{.Lower}}State, createdAt, updatedAt time.Time) domain.{{.Go}} {
+	return domain.{{.Go}}{
+		ID: id,
+{{- range .Fields}}
+		{{.Go}}: {{if .ReadOnly}}{{.Norm (print "st." .Go)}}{{else}}{{.Norm (print "in." .Go)}}{{end}},
+{{- end}}
+		CreatedAt: domain.NormalizeTime(createdAt),
+		UpdatedAt: domain.NormalizeTime(updatedAt),
+	}
+}
+{{- else}}
+
+// {{.Lower}} builds the entity to store from in. Every time is normalized here.
+func (in {{.Go}}Input) {{.Lower}}(id uuid.UUID, createdAt, updatedAt time.Time) domain.{{.Go}} {
+	return domain.{{.Go}}{
+		ID: id,
+{{- range .Fields}}
+		{{.Go}}: {{.Norm (print "in." .Go)}},
+{{- end}}
+		CreatedAt: domain.NormalizeTime(createdAt),
+		UpdatedAt: domain.NormalizeTime(updatedAt),
+	}
+}
+{{- end}}
+
+// validate checks the input rules the OpenAPI schema cannot express and
+// returns domain.InvalidArgument with every problem (field names are JSON
+// pointers, like the request validator's). Add business rules here.
+func (in {{.Go}}Input) validate() error {
+{{- if .InputHasTime}}
+	var errs []domain.FieldError
+{{- range .InputFields}}{{if .IsTime}}
+	errs = append(errs, domain.CheckTime{{if .Nullable}}Ptr{{end}}("/{{.Name}}", in.{{.Go}})...)
+{{- end}}{{end}}
+	if len(errs) > 0 {
+		return domain.InvalidArgument(errs...)
+	}
+{{- end}}
+	return nil
+}
+
+// {{.Go}}Service is the business logic of {{.HumanPlural}}.
+type {{.Go}}Service struct {
+	repo  {{.Go}}Repository
+	tx    TxRunner
+	clock Clock
+	newID IDGenerator
+{{- range .Parents}}
+	// {{.Var}} looks up the {{.HumanPlural}} that {{$.HumanPlural}} reference (checkRefs).
+	{{.Var}} {{.Go}}Repository
+{{- end}}
+}
+
+// New{{.Go}}Service returns a {{.Go}}Service. Production code passes Now and
+// NewID; tests pass a fixed clock and deterministic IDs.{{range .Parents}}
+// {{.Var}} is the repository of the referenced {{.HumanPlural}} (the one their service uses).{{end}}
+func New{{.Go}}Service(repo {{.Go}}Repository, tx TxRunner, clock Clock, newID IDGenerator{{range .Parents}}, {{.Var}} {{.Go}}Repository{{end}}) *{{.Go}}Service {
+	return &{{.Go}}Service{repo: repo, tx: tx, clock: clock, newID: newID{{range .Parents}}, {{.Var}}: {{.Var}}{{end}}}
+}
+{{- if .HasRefs}}
+
+// checkRefs returns domain.InvalidArgument with a field error for every
+// reference in in that names no stored item ({{range $i, $f := .RefFields}}{{if $i}}, {{end}}{{$f.Name}} → {{$f.Target.Plural}}{{end}}). There is no
+// foreign key (docs/agents/gen.md 「参照するフィールド」): this check, run in the
+// transaction of Create and Update, is what keeps references valid when
+// they are written. Deleting a referenced item does not look for its
+// referrers; add that rule to its service if you need it.
+func (s *{{.Go}}Service) checkRefs(ctx context.Context, in {{.Go}}Input) error {
+	var errs []domain.FieldError
+{{- range .RefFields}}
+{{- if .Nullable}}
+	if in.{{.Go}} != nil {
+		if _, err := s.{{.Target.Var}}.Get(ctx, *in.{{.Go}}); errors.Is(err, domain.ErrNotFound) {
+			errs = append(errs, domain.FieldError{Field: "/{{.Name}}", Message: "must be the ID of an existing {{.Target.Human}}"})
+		} else if err != nil {
+			return err
+		}
+	}
+{{- else}}
+	if _, err := s.{{.Target.Var}}.Get(ctx, in.{{.Go}}); errors.Is(err, domain.ErrNotFound) {
+		errs = append(errs, domain.FieldError{Field: "/{{.Name}}", Message: "must be the ID of an existing {{.Target.Human}}"})
+	} else if err != nil {
+		return err
+	}
+{{- end}}
+{{- end}}
+	if len(errs) > 0 {
+		return domain.InvalidArgument(errs...)
+	}
+	return nil
+}
+{{- end}}
+
+// Create stores a new {{.Human}} with a fresh ID and CreatedAt = UpdatedAt = now{{if .HasReadOnly}},
+// and the server-managed fields from initial{{.Go}}State{{end}}.{{if .HasRefs}} The references must name
+// stored items (checkRefs, in the same transaction).{{end}}
+// The write runs in a transaction like Update's: add writes that must
+// commit with it inside Run, side effects (Enqueue) after Run returns.
+func (s *{{.Go}}Service) Create(ctx context.Context, in {{.Go}}Input) (domain.{{.Go}}, error) {
+	if err := in.validate(); err != nil {
+		return domain.{{.Go}}{}, err
+	}
+	id, err := s.newID()
+	if err != nil {
+		return domain.{{.Go}}{}, err
+	}
+	now := s.clock()
+	item := in.{{.Lower}}(id{{if .HasReadOnly}}, initial{{.Go}}State(in, now){{end}}, now, now)
+	if err := s.tx.Run(ctx, func(ctx context.Context) error {
+{{- if .HasRefs}}
+		if err := s.checkRefs(ctx, in); err != nil {
+			return err
+		}
+{{- end}}
+		return s.repo.Create(ctx, item)
+	}); err != nil {
+		return domain.{{.Go}}{}, err
+	}
+	return item, nil
+}
+
+// Get returns the {{.Human}} with the given ID, or domain.ErrNotFound.
+func (s *{{.Go}}Service) Get(ctx context.Context, id uuid.UUID) (domain.{{.Go}}, error) {
+	return s.repo.Get(ctx, id)
+}
+
+// List returns one page of {{.HumanPlural}}, newest first. p.Limit 0 means
+// domain.DefaultLimit.
+func (s *{{.Go}}Service) List(ctx context.Context, p domain.ListParams) (domain.Page[domain.{{.Go}}], error) {
+	p, err := listParams(p)
+	if err != nil {
+		return domain.Page[domain.{{.Go}}]{}, err
+	}
+	return s.repo.List(ctx, p)
+}
+
+// Update replaces every client-writable field of an existing {{.Human}}, keeps
+// its CreatedAt{{if .HasReadOnly}} and server-managed fields{{end}} and sets UpdatedAt = now. A missing ID is domain.ErrNotFound.{{if .HasRefs}}
+// References are checked first (checkRefs), like the other input rules.{{end}}
+func (s *{{.Go}}Service) Update(ctx context.Context, id uuid.UUID, in {{.Go}}Input) (domain.{{.Go}}, error) {
+	if err := in.validate(); err != nil {
+		return domain.{{.Go}}{}, err
+	}
+	now := s.clock()
+	var item domain.{{.Go}}
+	err := s.tx.Run(ctx, func(ctx context.Context) error {
+{{- if .HasRefs}}
+		if err := s.checkRefs(ctx, in); err != nil {
+			return err
+		}
+{{- end}}
+		cur, err := s.repo.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		item = in.{{.Lower}}(id{{if .HasReadOnly}}, {{.Lower}}StateOf(cur){{end}}, cur.CreatedAt, now)
+		return s.repo.Update(ctx, item)
+	})
+	if err != nil {
+		return domain.{{.Go}}{}, err
+	}
+	return item, nil
+}
+
+// Delete removes the {{.Human}} with the given ID, or returns domain.ErrNotFound.
+func (s *{{.Go}}Service) Delete(ctx context.Context, id uuid.UUID) error {
+	return s.repo.Delete(ctx, id)
+}

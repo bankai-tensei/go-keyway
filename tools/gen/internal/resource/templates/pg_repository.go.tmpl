@@ -1,0 +1,111 @@
+package pg
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/google/uuid"
+
+	"github.com/bankai-tensei/go-keyway/internal/domain"
+	pggen "github.com/bankai-tensei/go-keyway/internal/gen/pg"
+)
+
+// {{.Go}}Repository stores domain.{{.Go}} in the {{.Plural}} table
+// (db/migrations/*_create_{{.Plural}}.up.sql, queries in db/queries/{{.Plural}}.sql).
+type {{.Go}}Repository struct {
+	db *DB
+}
+
+// New{{.Go}}Repository returns the Postgres repository for {{.HumanPlural}}.
+func New{{.Go}}Repository(db *DB) *{{.Go}}Repository {
+	return &{{.Go}}Repository{db: db}
+}
+
+// Create inserts x; an existing ID → domain.ErrConflict.
+func (r *{{.Go}}Repository) Create(ctx context.Context, x domain.{{.Go}}) error {
+	return r.db.do(ctx, "{{.Plural}}.create", func(q Querier) error {
+		return pggen.New(q).Create{{.Go}}(ctx, pggen.Create{{.Go}}Params{
+			ID: x.ID,
+{{- range .Fields}}
+			{{.Go}}: x.{{.Go}},
+{{- end}}
+			CreatedAt: x.CreatedAt,
+			UpdatedAt: x.UpdatedAt,
+		})
+	})
+}
+
+// Get returns the {{.Human}} with the given ID, or domain.ErrNotFound.
+func (r *{{.Go}}Repository) Get(ctx context.Context, id uuid.UUID) (domain.{{.Go}}, error) {
+	var row pggen.{{.PGModel}}
+	err := r.db.do(ctx, "{{.Plural}}.get", func(q Querier) error {
+		var err error
+		row, err = pggen.New(q).Get{{.Go}}(ctx, id)
+		return err
+	})
+	if err != nil {
+		return domain.{{.Go}}{}, err
+	}
+	return {{.Lower}}FromRow(row), nil
+}
+
+// List returns one page of {{.HumanPlural}} in descending ID order.
+func (r *{{.Go}}Repository) List(ctx context.Context, p domain.ListParams) (domain.Page[domain.{{.Go}}], error) {
+	after, hasCursor, err := p.After()
+	if err != nil {
+		return domain.Page[domain.{{.Go}}]{}, fmt.Errorf("pg: {{.Plural}}.list: %w", err)
+	}
+	pageSize := int32(p.Limit + 1) // one extra row tells NewPage whether more follow
+	var rows []pggen.{{.PGModel}}
+	err = r.db.do(ctx, "{{.Plural}}.list", func(q Querier) error {
+		var err error
+		if hasCursor {
+			rows, err = pggen.New(q).List{{.PluralGo}}After(ctx, pggen.List{{.PluralGo}}AfterParams{After: after, PageSize: pageSize})
+		} else {
+			rows, err = pggen.New(q).List{{.PluralGo}}(ctx, pageSize)
+		}
+		return err
+	})
+	if err != nil {
+		return domain.Page[domain.{{.Go}}]{}, err
+	}
+	items := make([]domain.{{.Go}}, len(rows))
+	for i, row := range rows {
+		items[i] = {{.Lower}}FromRow(row)
+	}
+	return domain.NewPage(items, p.Limit, func(x domain.{{.Go}}) uuid.UUID { return x.ID }), nil
+}
+
+// Update replaces every field of an existing {{.Human}}, or returns
+// domain.ErrNotFound.
+func (r *{{.Go}}Repository) Update(ctx context.Context, x domain.{{.Go}}) error {
+	return r.db.doAffecting(ctx, "{{.Plural}}.update", func(q Querier) (int64, error) {
+		return pggen.New(q).Update{{.Go}}(ctx, pggen.Update{{.Go}}Params{
+			ID: x.ID,
+{{- range .Fields}}
+			{{.Go}}: x.{{.Go}},
+{{- end}}
+			CreatedAt: x.CreatedAt,
+			UpdatedAt: x.UpdatedAt,
+		})
+	})
+}
+
+// Delete removes the {{.Human}} with the given ID, or returns domain.ErrNotFound.
+func (r *{{.Go}}Repository) Delete(ctx context.Context, id uuid.UUID) error {
+	return r.db.doAffecting(ctx, "{{.Plural}}.delete", func(q Querier) (int64, error) {
+		return pggen.New(q).Delete{{.Go}}(ctx, id)
+	})
+}
+
+// {{.Lower}}FromRow converts a sqlc row to the domain entity, with times in UTC.
+func {{.Lower}}FromRow(row pggen.{{.PGModel}}) domain.{{.Go}} {
+	return domain.{{.Go}}{
+		ID: row.ID,
+{{- range .Fields}}
+		{{.Go}}: {{.Norm (print "row." .Go)}},
+{{- end}}
+		CreatedAt: domain.NormalizeTime(row.CreatedAt),
+		UpdatedAt: domain.NormalizeTime(row.UpdatedAt),
+	}
+}

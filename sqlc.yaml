@@ -1,0 +1,36 @@
+# sqlc configuration: db/migrations (schema) + db/queries (queries) → internal/gen/pg.
+# Run via `make generate` (sqlc is pinned in tools/tools.mod).
+version: "2"
+sql:
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries
+    gen:
+      go:
+        package: pg
+        out: internal/gen/pg
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        emit_empty_slices: true
+        # Go initialisms in column names (url → URL, user_id → UserID), so
+        # sqlc, oapi-codegen and tools/gen spell field names the same way.
+        # This is oapi-codegen's built-in list; it must equal
+        # tools/gen/internal/names.Initialisms() (checked by its tests).
+        initialisms: [acl, api, ascii, cpu, css, dns, eof, guid, html, http, https, id, ip, json, qps, ram, rpc, sla, smtp, sql, ssh, tcp, tls, ttl, udp, ui, gid, uid, uuid, uri, url, utf8, vm, xml, xmpp, xsrf, xss, sip, rtp, amqp, db, ts]
+        overrides:
+          - db_type: uuid
+            go_type: github.com/google/uuid.UUID
+          - db_type: uuid
+            nullable: true
+            go_type:
+              import: github.com/google/uuid
+              type: UUID
+              pointer: true
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              import: time
+              type: Time
+              pointer: true

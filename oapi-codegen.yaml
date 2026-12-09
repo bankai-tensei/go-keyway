@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/oapi-codegen/oapi-codegen/HEAD/configuration-schema.json
+# Generates internal/gen/api from api/openapi.yaml. Run via `make generate`.
+package: api
+output: internal/gen/api/api.gen.go
+generate:
+  std-http-server: true
+  strict-server: true
+  models: true
+  embedded-spec: true
+output-options:
+  skip-prune: true
+  # Go initialisms in generated names (id → ID, url → URL, request_id →
+  # RequestID), so generated and hand-written code spell names the same way.
+  # The generator's name conversion (tools/gen) uses the same initialism list.
+  name-normalizer: ToCamelCaseWithInitialisms
+compatibility:
+  # Required readOnly properties (id, created_at, updated_at) are plain
+  # values, not pointers: the server always sets them.
+  disable-required-readonly-as-pointer: true

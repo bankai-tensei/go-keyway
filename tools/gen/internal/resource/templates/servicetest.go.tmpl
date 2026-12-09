@@ -1,0 +1,104 @@
+package servicetest
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/bankai-tensei/go-keyway/internal/domain"
+	"github.com/bankai-tensei/go-keyway/internal/service"
+)
+
+// {{.Go}}Input returns a valid service.{{.Go}}Input for n = 1, 2, ...: every
+// field set, nullable fields non-nil for odd n and nil for even n, times not
+// normalized (the service normalizes them){{if .HasRefs}}, references to the
+// items Seed{{.Go}}Refs stores{{end}}.
+//
+// It is THE one place where tests build {{.Human}} inputs: the service test
+// (internal/service/{{.Singular}}_test.go) and the HTTP test
+// (internal/app/{{.Singular}}_test.go) both use it. When you add a business
+// rule to {{.Go}}Input.validate (internal/service/{{.Singular}}.go) — an end
+// after its start, a well-formed email, a value from a list — change the
+// values here so that every n satisfies it, and keep the inputs of
+// different n different (the tests tell them apart).
+func {{.Go}}Input(n int) service.{{.Go}}Input {
+{{- if .InputHasRequired}}
+	in := service.{{.Go}}Input{
+{{- range .InputFields}}{{if .Required}}
+		{{.Go}}: {{if .Target}}{{$.RefFunc .}}(n){{else}}{{.TestValue}}{{end}},
+{{- end}}{{end}}
+	}
+{{- else}}
+	in := service.{{.Go}}Input{}
+{{- end}}
+{{- if .InputHasNullable}}
+	if n%2 == 1 {
+{{- range .InputFields}}{{if .Nullable}}
+		in.{{.Go}} = new({{if .Target}}{{$.RefFunc .}}(n){{else}}{{.TestValue}}{{end}})
+{{- end}}{{end}}
+	}
+{{- end}}
+	return in
+}
+{{- range .RefFields}}
+
+// {{$.RefFunc .}} is the {{.Target.Human}} that {{$.Go}}Input(n) references ({{.Name}}):
+// one of two, which Seed{{$.Go}}Refs stores.
+func {{$.RefFunc .}}(n int) uuid.UUID {
+	return uuid.NewSHA1(uuid.NameSpaceURL, fmt.Appendf(nil, "{{$.Singular}} {{.Name}} %d", n%2))
+}
+{{- end}}
+{{- if .HasRefs}}
+
+// Seed{{.Go}}Refs stores what {{.Go}}Input references, so that the inputs pass
+// the service's reference checks: {{range $i, $f := .RefFields}}{{if $i}}, {{end}}two {{$f.Target.HumanPlural}} ({{$f.Name}}){{end}}.
+// Pass the repositories the service under test was built with, once,
+// where the test builds it. The items are what their services would store
+// ({{range $i, $t := .Parents}}{{if $i}}, {{end}}{{$t.Go}}{{end}} in this package).
+func Seed{{.Go}}Refs(t testing.TB{{range .Parents}}, {{.Var}} service.{{.Go}}Repository{{end}}) {
+	t.Helper()
+	for n := range 2 {
+{{- range .RefFields}}
+		if err := {{.Target.Var}}.Create(t.Context(), {{.Target.Go}}({{$.RefFunc .}}(n), n+1)); err != nil {
+			t.Fatal(err)
+		}
+{{- end}}
+	}
+}
+{{- end}}
+
+// {{.Go}} returns a stored {{.Human}} with ID id, for seeding a repository: what
+// {{.Go}}Service.Create stores for {{.Go}}Input(n) at Start{{if .HasReadOnly}}, except that the
+// server-managed fields are at their zero values (set them here if a test
+// that reads them needs another state){{end}}. Tests of resources that
+// reference {{.HumanPlural}} store it (their Seed<R>Refs).
+func {{.Go}}(id uuid.UUID, n int) domain.{{.Go}} {
+	in := {{.Go}}Input(n)
+	at := domain.NormalizeTime(Start)
+	return domain.{{.Go}}{
+		ID: id,
+{{- range .Fields}}
+		{{.Go}}: {{if .ReadOnly}}{{.ZeroValue}}{{else}}{{.Norm (print "in." .Go)}}{{end}},
+{{- end}}
+		CreatedAt: at,
+		UpdatedAt: at,
+	}
+}
+{{- if .HasReadOnly}}
+
+// {{.Go}}ServerState returns x with every server-managed (read-only) field in
+// another state, as the service's own methods (a workflow) would leave it:
+// Test{{.Go}}Service_UpdateKeepsServerManagedFields stores it through the
+// repository and checks that Update keeps it. The generated values only
+// differ from x; once the fields have rules (a status is "pending" or
+// "confirmed"), return a state your workflow can produce, still different
+// from the one Create starts with in every field (the test checks that).
+func {{.Go}}ServerState(x domain.{{.Go}}) domain.{{.Go}} {
+{{- range .ReadOnlyFields}}
+	{{.ChangeStmt "x"}}
+{{- end}}
+	return x
+}
+{{- end}}

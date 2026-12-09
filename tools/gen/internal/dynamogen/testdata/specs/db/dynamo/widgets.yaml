@@ -1,0 +1,25 @@
+# Golden-test declaration exercising every type, nullability, a table
+# sort key, an attribute-keyed sparse GSI and a constant-keyed GSI without
+# a sort key.
+table: widgets
+attributes:
+  owner_id: uuid
+  seq: int
+  name: string
+  body: text
+  count: int?
+  enabled: bool
+  flag: bool?
+  label: string?
+  due_at: time?
+  parent_id: uuid?
+  created_at: time
+key:
+  pk: owner_id
+  sk: seq
+indexes:
+  by_parent:
+    pk: parent_id
+    sk: due_at
+  everything:
+    pk: {const: "ALL#1"}

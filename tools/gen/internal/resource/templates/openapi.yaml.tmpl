@@ -1,0 +1,161 @@
+# Appended to api/openapi.yaml: paths at the end of paths, schemas at the
+# end of components.schemas.
+paths:
+  /{{.Plural}}:
+    get:
+      operationId: list{{.PluralGo}}
+      summary: List {{.HumanPlural}}, newest first
+      tags:
+        - {{.Plural}}
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of {{.HumanPlural}}.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/{{.Go}}List"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/Internal"
+    post:
+      operationId: create{{.Go}}
+      summary: Create {{.A}} {{.Human}}
+      tags:
+        - {{.Plural}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/{{.Go}}Input"
+      responses:
+        "201":
+          description: The created {{.Human}}.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/{{.Go}}"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /{{.Plural}}/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      operationId: get{{.Go}}
+      summary: Get {{.A}} {{.Human}}
+      tags:
+        - {{.Plural}}
+      responses:
+        "200":
+          description: The {{.Human}}.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/{{.Go}}"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+    put:
+      operationId: update{{.Go}}
+      summary: Replace {{.A}} {{.Human}}
+      tags:
+        - {{.Plural}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/{{.Go}}Input"
+      responses:
+        "200":
+          description: The updated {{.Human}}.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/{{.Go}}"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+    delete:
+      operationId: delete{{.Go}}
+      summary: Delete {{.A}} {{.Human}}
+      tags:
+        - {{.Plural}}
+      responses:
+        "204":
+          description: The {{.Human}} was deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+schemas:
+  {{.Go}}:
+    type: object
+    required:
+      - id
+{{- range .Fields}}{{if .Required}}
+      - {{.Name}}
+{{- end}}{{end}}
+      - created_at
+      - updated_at
+    properties:
+      id:
+        type: string
+        format: uuid
+        readOnly: true
+{{- range .Fields}}
+      {{.Name}}:
+{{.ResponseSchema "        "}}
+{{- end}}
+      created_at:
+        type: string
+        format: date-time
+        readOnly: true
+      updated_at:
+        type: string
+        format: date-time
+        readOnly: true
+  {{.Go}}Input:
+    type: object
+    additionalProperties: false
+{{- if .InputHasRequired}}
+    required:
+{{- range .InputFields}}{{if .Required}}
+      - {{.Name}}
+{{- end}}{{end}}
+{{- end}}
+    properties:
+{{- range .InputFields}}
+      {{.Name}}:
+{{.Schema "        "}}
+{{- end}}
+  {{.Go}}List:
+    type: object
+    required:
+      - items
+    properties:
+      items:
+        type: array
+        items:
+          $ref: "#/components/schemas/{{.Go}}"
+      next_cursor:
+        type: string
+        description: Cursor for the next page. Present only when more items follow.

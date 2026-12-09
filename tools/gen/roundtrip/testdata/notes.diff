@@ -1,0 +1,112 @@
+diff -ruN a/internal/app/api.go b/internal/app/api.go
+--- a/internal/app/api.go
++++ b/internal/app/api.go
+@@ -64,7 +64,7 @@
+ 	// gen:insert:app-repositories
+ 
+ 	// Services (one per resource).
+-	noteService := service.NewNoteService(noteRepo, pgDB, service.Now, service.NewID, jobs, pg.NewNoteIndexRepository(pgDB), cfg.NotesRetention, log)
++	noteService := service.NewNoteService(noteRepo, pgDB, service.Now, service.NewID)
+ 	bookmarkService := service.NewBookmarkService(bookmarkRepo, service.NoTx{}, service.Now, service.NewID)
+ 	// gen:insert:app-services
+ 
+diff -ruN a/internal/app/note_test.go b/internal/app/note_test.go
+--- a/internal/app/note_test.go
++++ b/internal/app/note_test.go
+@@ -1,7 +1,6 @@
+ package app
+ 
+ import (
+-	"log/slog"
+ 	"net/http"
+ 	"reflect"
+ 	"slices"
+@@ -23,7 +22,7 @@
+ 	t.Helper()
+ 	clock := servicetest.NewClock()
+ 	repo := memory.New(func(x domain.Note) uuid.UUID { return x.ID })
+-	svc := service.NewNoteService(repo, service.NoTx{}, clock.Now, servicetest.IDs(), &servicetest.Jobs{}, servicetest.NewNoteIndex(), 0, slog.New(slog.DiscardHandler))
++	svc := service.NewNoteService(repo, service.NoTx{}, clock.Now, servicetest.IDs())
+ 	return newTestAPI(t, handler.Deps{NoteService: svc}), clock
+ }
+ 
+diff -ruN a/internal/service/note.go b/internal/service/note.go
+--- a/internal/service/note.go
++++ b/internal/service/note.go
+@@ -2,7 +2,6 @@
+ 
+ import (
+ 	"context"
+-	"log/slog"
+ 	"time"
+ 
+ 	"github.com/google/uuid"
+@@ -58,20 +57,12 @@
+ 	tx    TxRunner
+ 	clock Clock
+ 	newID IDGenerator
+-	// Beyond the generated CRUD: the index_note job (note_index.go) and
+-	// the cleanup cron (note_cleanup.go).
+-	jobs      JobEnqueuer
+-	index     NoteIndexRepository
+-	retention time.Duration
+-	log       *slog.Logger
+ }
+ 
+ // NewNoteService returns a NoteService. Production code passes Now and
+-// NewID; tests pass a fixed clock and deterministic IDs. jobs, index,
+-// retention (NOTES_RETENTION; 0 keeps notes forever) and log serve the
+-// index_note job (note_index.go) and the cleanup cron (note_cleanup.go).
+-func NewNoteService(repo NoteRepository, tx TxRunner, clock Clock, newID IDGenerator, jobs JobEnqueuer, index NoteIndexRepository, retention time.Duration, log *slog.Logger) *NoteService {
+-	return &NoteService{repo: repo, tx: tx, clock: clock, newID: newID, jobs: jobs, index: index, retention: retention, log: log}
++// NewID; tests pass a fixed clock and deterministic IDs.
++func NewNoteService(repo NoteRepository, tx TxRunner, clock Clock, newID IDGenerator) *NoteService {
++	return &NoteService{repo: repo, tx: tx, clock: clock, newID: newID}
+ }
+ 
+ // Create stores a new note with a fresh ID and CreatedAt = UpdatedAt = now.
+@@ -92,7 +83,6 @@
+ 	}); err != nil {
+ 		return domain.Note{}, err
+ 	}
+-	s.enqueueIndex(ctx, item.ID)
+ 	return item, nil
+ }
+ 
+@@ -130,15 +120,10 @@
+ 	if err != nil {
+ 		return domain.Note{}, err
+ 	}
+-	s.enqueueIndex(ctx, id)
+ 	return item, nil
+ }
+ 
+ // Delete removes the note with the given ID, or returns domain.ErrNotFound.
+ func (s *NoteService) Delete(ctx context.Context, id uuid.UUID) error {
+-	if err := s.repo.Delete(ctx, id); err != nil {
+-		return err
+-	}
+-	s.enqueueIndex(ctx, id)
+-	return nil
++	return s.repo.Delete(ctx, id)
+ }
+diff -ruN a/internal/service/note_test.go b/internal/service/note_test.go
+--- a/internal/service/note_test.go
++++ b/internal/service/note_test.go
+@@ -1,7 +1,6 @@
+ package service_test
+ 
+ import (
+-	"log/slog"
+ 	"reflect"
+ 	"testing"
+ 	"time"
+@@ -17,7 +16,7 @@
+ func newTestNoteService() (*service.NoteService, *servicetest.Clock, *countingTx) {
+ 	repo := memory.New(func(x domain.Note) uuid.UUID { return x.ID })
+ 	clock, tx := servicetest.NewClock(), &countingTx{}
+-	return service.NewNoteService(repo, tx, clock.Now, servicetest.IDs(), &servicetest.Jobs{}, servicetest.NewNoteIndex(), 0, slog.New(slog.DiscardHandler)), clock, tx
++	return service.NewNoteService(repo, tx, clock.Now, servicetest.IDs()), clock, tx
+ }
+ 
+ // wantNote is the entity the service must build from in.

@@ -1,0 +1,17 @@
+package domain
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// {{.Go}} is the {{.Human}} resource.
+type {{.Go}} struct {
+	ID uuid.UUID
+{{- range .Fields}}
+	{{.Go}} {{.GoType}}
+{{- end}}
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}

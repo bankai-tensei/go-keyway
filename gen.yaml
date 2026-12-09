@@ -1,0 +1,5 @@
+# tools/gen settings. Keep this file minimal: add a key only when a
+# generator reads it.
+
+# Storage used by `go run ./tools/gen resource` when --store is omitted: pg | dynamo.
+default_store: pg

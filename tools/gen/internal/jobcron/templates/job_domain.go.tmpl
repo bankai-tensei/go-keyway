@@ -1,0 +1,14 @@
+package domain
+
+// {{.Go}}Job is the payload of the {{.Name}} job, handled by
+// internal/handler/job/{{.Name}}.go. Carry IDs only, never data: the
+// handler reloads the current state (see JobPayload). Add fields only, so
+// queued messages keep decoding across deploys.
+type {{.Go}}Job struct {
+	// TODO(gen job): add the IDs the job needs, e.g. {{.IDField}} uuid.UUID `json:"{{.IDTag}}"`.
+	// Every field is a uuid.UUID with a snake_case json tag (keywaylint's jobpayload checks it).
+}
+
+// JobName returns "{{.Name}}", the job's name (its queue is
+// go-keyway-<stage>-job-{{.Name}}).
+func ({{.Go}}Job) JobName() string { return "{{.Name}}" }

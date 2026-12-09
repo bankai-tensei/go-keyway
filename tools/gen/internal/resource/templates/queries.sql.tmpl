@@ -1,0 +1,30 @@
+-- name: Create{{.Go}} :exec
+INSERT INTO {{.Plural}} ({{.Columns}})
+VALUES ({{.Params}});
+
+-- name: Get{{.Go}} :one
+SELECT {{.Columns}}
+FROM {{.Plural}}
+WHERE id = @id;
+
+-- name: List{{.PluralGo}} :many
+SELECT {{.Columns}}
+FROM {{.Plural}}
+ORDER BY id DESC
+LIMIT @page_size;
+
+-- name: List{{.PluralGo}}After :many
+SELECT {{.Columns}}
+FROM {{.Plural}}
+WHERE id < @after
+ORDER BY id DESC
+LIMIT @page_size;
+
+-- name: Update{{.Go}} :execrows
+UPDATE {{.Plural}}
+SET {{.SetList}}
+WHERE id = @id;
+
+-- name: Delete{{.Go}} :execrows
+DELETE FROM {{.Plural}}
+WHERE id = @id;

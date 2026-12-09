@@ -1,0 +1,7 @@
+-- Copy of db/migrations/000003_create_notes_created_at_idx.up.sql from the template's samples, kept as an example after
+-- `go run ./tools/gen remove-samples` deletes the samples. Not compiled (.txt).
+-- Which pattern it shows: docs/agents/template.md 「サンプルの見本」.
+-- While the samples exist, it is kept equal to the sample by
+-- go test ./tools/gen/internal/samples (TestExamples).
+
+CREATE INDEX IF NOT EXISTS notes_created_at_idx ON notes (created_at);

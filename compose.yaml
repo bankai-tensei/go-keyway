@@ -1,0 +1,35 @@
+# Local dependencies. No project `name:` on purpose: set
+# COMPOSE_PROJECT_NAME (and ports) per worktree in .env.
+# `docker compose up -d --wait` returns once both healthchecks pass.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    ports:
+      - "${PG_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    tmpfs:
+      - /var/lib/postgresql/data
+
+  dynamodb:
+    # Pinned: :latest changed under the contract tests without a commit.
+    # Bump deliberately (release notes are in README.txt inside the image).
+    image: amazon/dynamodb-local:3.3.2
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-inMemory"]
+    ports:
+      - "${DYNAMO_PORT:-8000}:8000"
+    healthcheck:
+      # Any HTTP answer (DynamoDB Local returns 400 to a bare GET) means it is up.
+      test: ["CMD-SHELL", "curl -s -o /dev/null http://localhost:8000 || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
