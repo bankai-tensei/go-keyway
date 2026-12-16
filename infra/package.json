@@ -7,6 +7,6 @@
     "postinstall": "node -e \"require('fs').writeFileSync('node_modules/go.mod', 'module ignore\\n')\""
   },
   "devDependencies": {
-    "aws-cdk": "2.1149.0"
+    "aws-cdk": "2.1150.0"
   }
 }
